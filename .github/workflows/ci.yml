@@ -1,0 +1,269 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+  release:
+    types: [ published ]
+
+jobs:
+  test:
+    name: Test Suite
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        compiler: [gcc, clang]
+        build_type: [Debug, Release]
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y build-essential cmake pkg-config
+        sudo apt-get install -y libc6-dev-i386 gcc-multilib
+        sudo apt-get install -y clang-format clang-tidy
+    
+    - name: Configure CMake
+      run: |
+        cmake -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+              -DCMAKE_C_COMPILER=${{ matrix.compiler }} \
+              -DBUILD_TESTS=ON -DBUILD_EXAMPLES=ON -DBUILD_BENCHMARKS=ON
+    
+    - name: Build
+      run: cmake --build build --parallel
+    
+    - name: Run tests
+      run: |
+        cd build
+        ctest --output-on-failure --parallel
+    
+    - name: Run benchmarks
+      run: |
+        cd build
+        ./benchmarks/bench --iterations 100
+    
+    - name: Check code formatting
+      run: |
+        find src include examples benchmarks tests -name "*.c" -o -name "*.h" | \
+        xargs clang-format --dry-run --Werror
+    
+    - name: Static analysis
+      run: |
+        cd build
+        make clean
+        cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON .
+        clang-tidy src/*.c --checks=*,-readability-*,-modernize-*
+
+  cross-compile:
+    name: Cross-Compilation Tests
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target:
+          - { name: "ARM64", toolchain: "aarch64-linux-gnu-gcc", arch: "aarch64" }
+          - { name: "ARM32", toolchain: "arm-linux-gnueabihf-gcc", arch: "arm" }
+          - { name: "RISC-V", toolchain: "riscv64-linux-gnu-gcc", arch: "riscv64" }
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Install cross-compilation tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf gcc-riscv64-linux-gnu
+        sudo apt-get install -y cmake build-essential
+    
+    - name: Cross-compile
+      run: |
+        export CC=${{ matrix.target.toolchain }}
+        cmake -B build-${{ matrix.target.arch }} \
+              -DCMAKE_SYSTEM_NAME=Linux \
+              -DCMAKE_SYSTEM_PROCESSOR=${{ matrix.target.arch }} \
+              -DCMAKE_C_COMPILER=${{ matrix.target.toolchain }} \
+              -DBUILD_TESTS=ON
+        cmake --build build-${{ matrix.target.arch }} --parallel
+
+  embedded:
+    name: Embedded Platform Tests
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        platform:
+          - { name: "ESP32", toolchain: "xtensa-esp32-elf-gcc", arch: "xtensa" }
+          - { name: "STM32", toolchain: "arm-none-eabi-gcc", arch: "arm" }
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Install ESP32 toolchain
+      if: matrix.platform.name == 'ESP32'
+      run: |
+        wget -q https://github.com/espressif/crosstool-NG/releases/download/esp-2022r1/xtensa-esp32-elf-gcc8_4_0-esp-2022r1-linux-amd64.tar.gz
+        tar -xzf xtensa-esp32-elf-gcc8_4_0-esp-2022r1-linux-amd64.tar.gz
+        echo "$PWD/xtensa-esp32-elf/bin" >> $GITHUB_PATH
+    
+    - name: Install ARM toolchain
+      if: matrix.platform.name == 'STM32'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y gcc-arm-none-eabi
+    
+    - name: Build for embedded platform
+      run: |
+        export CROSS_COMPILE=${{ matrix.platform.toolchain }}
+        make clean
+        make BUILD_TYPE=release ${{ matrix.platform.name }}=1
+
+  security:
+    name: Security Analysis
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Install security tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y valgrind cppcheck
+        sudo apt-get install -y libasan6 libubsan1
+    
+    - name: Build with sanitizers
+      run: |
+        cmake -B build -DCMAKE_BUILD_TYPE=Debug \
+              -DCMAKE_C_FLAGS="-fsanitize=address -fsanitize=undefined -fsanitize=leak" \
+              -DBUILD_TESTS=ON
+        cmake --build build --parallel
+    
+    - name: Run tests with sanitizers
+      run: |
+        cd build
+        ctest --output-on-failure
+    
+    - name: Memory leak detection
+      run: |
+        cd build
+        valgrind --leak-check=full --error-exitcode=1 ./tests/test_kem
+        valgrind --leak-check=full --error-exitcode=1 ./tests/test_sig
+    
+    - name: Static security analysis
+      run: |
+        cppcheck --enable=all --inconclusive --std=c99 src/ include/
+
+  performance:
+    name: Performance Benchmarks
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y build-essential cmake
+        sudo apt-get install -y linux-tools-common linux-tools-generic
+    
+    - name: Build optimized version
+      run: |
+        cmake -B build -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_C_FLAGS="-O3 -march=native -mtune=native" \
+              -DBUILD_BENCHMARKS=ON
+        cmake --build build --parallel
+    
+    - name: Run performance benchmarks
+      run: |
+        cd build
+        ./benchmarks/bench --iterations 10000
+    
+    - name: Run power benchmarks
+      run: |
+        cd build
+        ./benchmarks/power_bench ESP32
+        ./benchmarks/power_bench STM32H7
+        ./benchmarks/power_bench "Ultra-Constrained MCU"
+    
+    - name: Profile with perf
+      run: |
+        cd build
+        sudo perf record -g ./benchmarks/bench --iterations 1000
+        sudo perf report --stdio > perf_report.txt
+
+  documentation:
+    name: Documentation Build
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Install documentation tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y doxygen graphviz
+        sudo apt-get install -y pandoc
+    
+    - name: Build documentation
+      run: |
+        cmake -B build -DBUILD_DOCS=ON
+        cmake --build build --target docs
+    
+    - name: Deploy documentation
+      if: github.ref == 'refs/heads/main'
+      uses: peaceiris/actions-gh-pages@v3
+      with:
+        github_token: ${{ secrets.GITHUB_TOKEN }}
+        publish_dir: ./build/docs/html
+
+  release:
+    name: Create Release
+    needs: [test, cross-compile, embedded, security, performance]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'release'
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Build release packages
+      run: |
+        # Build for multiple platforms
+        for platform in linux-x64 linux-arm64 windows-x64 macos-x64; do
+          case $platform in
+            linux-x64)
+              cmake -B build-$platform -DCMAKE_BUILD_TYPE=Release
+              ;;
+            linux-arm64)
+              cmake -B build-$platform -DCMAKE_BUILD_TYPE=Release \
+                    -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+                    -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc
+              ;;
+            windows-x64)
+              cmake -B build-$platform -DCMAKE_BUILD_TYPE=Release \
+                    -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x64
+              ;;
+            macos-x64)
+              cmake -B build-$platform -DCMAKE_BUILD_TYPE=Release \
+                    -DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR=x64
+              ;;
+          esac
+          cmake --build build-$platform --parallel
+        done
+    
+    - name: Create distribution packages
+      run: |
+        mkdir -p dist
+        for platform in linux-x64 linux-arm64 windows-x64 macos-x64; do
+          tar -czf dist/pqc-toolkit-${{ github.event.release.tag_name }}-$platform.tar.gz \
+              -C build-$platform .
+        done
+    
+    - name: Upload release assets
+      uses: actions/upload-release-asset@v1
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        upload_url: ${{ github.event.release.upload_url }}
+        asset_path: ./dist/
+        asset_name: pqc-toolkit-${{ github.event.release.tag_name }}-packages.tar.gz
+        asset_content_type: application/gzip

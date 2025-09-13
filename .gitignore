@@ -1,0 +1,144 @@
+# Build directories
+build/
+build-*/
+cmake-build-*/
+out/
+
+# Compiled binaries
+*.exe
+*.out
+*.app
+*.dSYM/
+*.su
+*.idb
+*.pdb
+
+# Object files
+*.o
+*.obj
+*.lo
+*.slo
+*.ko
+*.elf
+
+# Libraries
+*.a
+*.la
+*.lib
+*.dll
+*.so
+*.so.*
+*.dylib
+
+# Debug files
+*.dSYM/
+*.su
+*.idb
+*.pdb
+*.map
+*.lst
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.cmake
+!CMakeLists.txt
+
+# Testing
+test_results/
+coverage/
+*.gcov
+*.gcno
+*.gcda
+
+# Documentation
+docs/html/
+docs/latex/
+*.aux
+*.log
+*.toc
+*.out
+*.fdb_latexmk
+*.fls
+*.synctex.gz
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.backup
+*.orig
+*.rej
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Windows
+*.lnk
+
+# Linux
+*~
+
+# Dependencies
+deps/liboqs/build/
+deps/liboqs/.git/
+
+# Package managers
+conan.lock
+vcpkg_installed/
+
+# Profiling
+*.prof
+gmon.out
+callgrind.out.*
+cachegrind.out.*
+massif.out.*
+
+# Logs
+*.log
+logs/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Coverage reports
+coverage/
+*.lcov
+*.info
+
+# Benchmark results
+benchmark_results/
+*.bench
+
+# Security audit reports (keep only final verification)
+SECURITY_AUDIT_*.md
+SECURITY_FIXES.md
+SECURITY_WARNING.md
+CYBERSECURITY_AUDIT_*.md
+!FINAL_SECURITY_AUDIT_VERIFICATION.md
+
+# Old placeholder files
+src/kem.c
+src/sig.c
+src/hybrid.c
+tests/test_kem.c
+tests/test_sig.c

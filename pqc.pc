@@ -1,0 +1,12 @@
+prefix=/usr/local
+exec_prefix=${prefix}
+libdir=${exec_prefix}/lib
+includedir=${prefix}/include
+
+Name: PQC
+Description: Quantum-Resistant Encryption Toolkit
+Version: 1.0.0
+URL: https://github.com/quantum-resistant-encryption-toolkit
+Libs: -L${libdir} -lpqc
+Libs.private: -lm -lpthread
+Cflags: -I${includedir}
